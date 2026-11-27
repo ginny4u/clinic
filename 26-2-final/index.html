@@ -773,9 +773,11 @@ function itemMiss(it, sub) {
 function unitTop(it) { var w = String((it && it.work) || ''), i = w.indexOf(' > '); return i >= 0 ? w.slice(0, i) : w; }
 function unitSub(it) { var w = String((it && it.work) || ''), i = w.indexOf(' > '); return i >= 0 ? w.slice(i + 3) : ''; }
 function groupKeyOf(it) { return it.area === '문법' ? 'G:' + unitTop(it) : 'T:' + ((it.types || [])[0] || ''); }
-function subCredit(items, sub) { var c = 0; (items || []).forEach(function (it) { c += itemCredit(it, sub); }); return c; }
+// 기출 세트(모든 문항에 배점 pts가 있는 세트): 배점 평균을 1로 맞춘 가중치. 배점이 없는 세트는 0(기존처럼 문항마다 1점)
+function setWeights(items) { var n = (items || []).length, t = 0, ok = n > 0; (items || []).forEach(function (it) { var p = Number(it && it.pts); if (p > 0) t += p; else ok = false; }); return ok && t > 0 ? t / n : 0; }
+function subCredit(items, sub) { var c = 0, avg = setWeights(items); (items || []).forEach(function (it) { c += itemCredit(it, sub) * (avg ? Number(it.pts) / avg : 1); }); return c; }
 // 답이 여러 개인 문항이 있어 부분 점수가 생기는 세트
-function setPartial(items) { return (items || []).some(function (it) { return isOmr(it) && cleanPicks(it.ans, Number(it.opts)).length > 1; }); }
+function setPartial(items) { return setWeights(items) > 0 || (items || []).some(function (it) { return isOmr(it) && cleanPicks(it.ans, Number(it.opts)).length > 1; }); }
 // 1점이 아닌 문항만 점수를 적어 둠(학생 홈 분석용)
 function creditMap(items, sub) {
   var o = {};
@@ -1269,6 +1271,7 @@ var CORE_ACTIONS = {
       var opts = Math.max(0, Math.min(20, Math.floor(Number(it.opts) || 0)));
       if (opts && !o.essay) { o.opts = opts; o.ans = cleanPicks(it.ans, 20); }
       var pt = String(it.point || '').trim().slice(0, 60); if (pt) o.point = pt;
+      var pw = Math.round(Number(it.pts) * 10) / 10; if (pw > 0 && pw <= 100) o.pts = pw;
       return o;
     });
     // 문항이 없는 세트 = 학생이 입력할 것이 없는 주. 이미 낸 학생이 있는 세트는 문항을 모두 지울 수 없음
@@ -2052,7 +2055,7 @@ function omrSheet() {
   var done = 0, need = 0;
   var rows = F.items.map(function (it, idx) {
     var grp = omrGroupHead(F.items, idx);
-    var head = '<div class="orow-h"><b>' + it.no + '</b><small>' + h(it.work) + '</small></div>';
+    var head = '<div class="orow-h"><b>' + it.no + '</b><small>' + h(it.work) + (Number(it.pts) > 0 ? ' · ' + it.pts + '점' : '') + '</small></div>';
     if (isOmr(it)) {
       need++;
       var p = F.picks[it.no] || []; if (p.length) done++;
@@ -2109,7 +2112,7 @@ function viewDone() {
     var rr = F.result, sk0 = {}; F.marks = {}; rr.detail.forEach(function (d) { if (d.wrong) F.marks[d.no] = 'X'; if (d.blank) sk0[d.no] = 1; });
     var st0 = calc([{ items: F.items, marks: F.marks, skip: sk0, credit: creditFromDetail(rr.detail) }]), nb0 = Object.keys(sk0).length;
     var top0 = sortedRates(st0.type, 2).filter(function (o) { return o.r > 0; }).slice(0, 3);
-    return '<main>' + masthead(h(F.set.title), 'sm') + '<div class="stack-lg"><div class="sheet stack">' + (rr.partial && rr.pct !== undefined ? '<div class="big num">' + p100(rr.pct) + '점<small> (100점 만점)</small></div><p class="note">선지를 하나도 안 틀린 문제 · ' + rr.total + '문제 중 ' + rr.score + '개. 정답을 일부만 찾은 문제도 찾은 만큼 점수에 들어가요.</p>' : '<div class="big num">' + p100(rr.total ? rr.score / rr.total : 0) + '점<small> (100점 만점)</small></div><p class="note">' + rr.total + '문제 중 ' + rr.score + '개 맞음</p>') + (nb0 ? '<p class="note">안 푼 ' + nb0 + '문항은 틀린 것으로 계산했어요.</p>' : '') + '<p class="note fix-ask">실수로 잘못 입력한 게 있다면 진희쌤께 수정해 달라고 말씀드리세요.</p>' +
+    return '<main>' + masthead(h(F.set.title), 'sm') + '<div class="stack-lg"><div class="sheet stack">' + (rr.partial && rr.pct !== undefined ? '<div class="big num">' + p100(rr.pct) + '점<small> (100점 만점)</small></div><p class="note">선지를 하나도 안 틀린 문제 · ' + rr.total + '문제 중 ' + rr.score + '개. ' + ((F.items || []).some(function (x) { return Number(x.pts) > 0; }) ? '문항마다 배점이 달라 배점대로 계산했어요.' : '정답을 일부만 찾은 문제도 찾은 만큼 점수에 들어가요.') + '</p>' : '<div class="big num">' + p100(rr.total ? rr.score / rr.total : 0) + '점<small> (100점 만점)</small></div><p class="note">' + rr.total + '문제 중 ' + rr.score + '개 맞음</p>') + (nb0 ? '<p class="note">안 푼 ' + nb0 + '문항은 틀린 것으로 계산했어요.</p>' : '') + '<p class="note fix-ask">실수로 잘못 입력한 게 있다면 진희쌤께 수정해 달라고 말씀드리세요.</p>' +
       (top0.length ? '<h3>' + (F.set.open === false ? h(F.set.week) + '에' : '이번 주') + ' 많이 틀린 유형</h3>' + top0.map(function (o) { return missLine(TYPES[o.key], o.b); }).join('') : '') + '</div>' +
       resultBlocks(rr) + '<div class="actions"><button class="btn primary" data-act="home">첫 화면으로</button></div></div></main>';
   }
@@ -3664,7 +3667,7 @@ function parseTags(text) {
     var types = (it.types || []).filter(function (t) { return TYPES[t]; }).slice(0, 2);
     var opts = Math.max(0, Math.min(20, Math.floor(Number(it.opts) || 0)));
     return { no: it.no, work: it.work || '', area: it.area || (types[0] ? areaOfType(types[0]) : ''), types: types, essay: false,
-      opts: opts, ans: cleanPicks(it.ans, 20), point: String(it.point || '').trim().slice(0, 60) };
+      opts: opts, ans: cleanPicks(it.ans, 20), point: String(it.point || '').trim().slice(0, 60), pts: Number(it.pts) > 0 ? Math.round(Number(it.pts) * 10) / 10 : undefined };
   }) };
 }
 
@@ -3737,7 +3740,9 @@ function onClick(ev) {
     }
     if (act === 'opt') {
       var no2 = Number(t.dataset.no), k2 = Number(t.dataset.k), arr2 = (F.picks[no2] || []).slice(), at = arr2.indexOf(k2);
-      if (at >= 0) arr2.splice(at, 1); else arr2.push(k2);
+      var itp = F.items.filter(function (x) { return x.no === no2; })[0];
+      if (itp && Number(itp.pts) > 0) arr2 = at >= 0 ? [] : [k2];   // 기출 세트(배점 있음): 한 문항에 하나만
+      else if (at >= 0) arr2.splice(at, 1); else arr2.push(k2);
       F.picks[no2] = arr2.sort(function (a, b) { return a - b; }); F.sure = false; F.blankAsk = false; F.armedAt = 0; saveDraft();
       return renderKeep();
     }
