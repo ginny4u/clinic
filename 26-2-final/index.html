@@ -3599,6 +3599,7 @@ function tabSets() {
 }
 function setEditor() {
   var e = A.edit, d = A.data;
+  var hasPts = e.items.some(function (it) { return Number(it.pts) > 0; }), ptsSum = Math.round(e.items.reduce(function (a, it) { return a + (Number(it.pts) || 0); }, 0) * 10) / 10;
   var works = Array.from(new Set(Object.keys(d.items).reduce(function (a, k) { return a.concat(d.items[k].map(function (it) { return it.work; })); }, []).filter(Boolean))).sort();
   var html = '<section class="sheet stack"><div class="block-h"><h2>' + (e.id ? '세트 편집' : '새 클리닉 세트') + '</h2><button class="link" data-act="cancel-edit">취소</button></div>' +
     '<div class="form-grid"><label>학교<select id="e-school"><option value="">학교 고르기</option>' +
@@ -3608,14 +3609,14 @@ function setEditor() {
     '<datalist id="dl-work">' + works.map(function (w) { return '<option value="' + h(w) + '">'; }).join('') + '</datalist>' +
     '<details' + (e.items.length ? '' : ' open') + '><summary>Claude가 만든 태그 붙여 넣기</summary><p class="note">클리닉 파일을 Claude한테 주고 받은 내용을 이 칸에 붙여 넣은 뒤 "불러오기"를 눌러 주세요. 아래 표가 채워져요.</p>' +
     '<textarea id="e-paste" rows="5">' + h(e.paste) + '</textarea><div class="actions"><button class="btn" data-act="import-tags">불러오기</button></div></details>' +
-    '<div class="block-h"><h3>문항 ' + e.items.length + '개</h3><div class="inline"><label for="e-count">문항 수</label><input id="e-count" type="number" min="1" max="200" value="' + (e.items.length || '') + '" class="short"><button class="mini" data-act="set-count">맞추기</button></div></div>' +
-    '<div class="tscroll"><table class="t edit-t"><thead><tr><th>번호</th><th>작품</th><th>영역</th><th>유형 1</th><th>유형 2</th><th>선지 수</th><th>정답</th></tr></thead><tbody>' +
+    '<div class="block-h"><h3>문항 ' + e.items.length + '개' + (hasPts ? ' · 배점 합계 ' + ptsSum + '점' : '') + '</h3><div class="inline"><label for="e-count">문항 수</label><input id="e-count" type="number" min="1" max="200" value="' + (e.items.length || '') + '" class="short"><button class="mini" data-act="set-count">맞추기</button></div></div>' +
+    '<div class="tscroll"><table class="t edit-t"><thead><tr><th>번호</th><th>작품</th><th>영역</th><th>유형 1</th><th>유형 2</th><th>선지 수</th><th>정답</th>' + (hasPts ? '<th>배점</th>' : '') + '</tr></thead><tbody>' +
     e.items.map(function (it, i) {
       return '<tr><td class="num">' + (i + 1) + '</td><td><input data-edit="work" data-i="' + i + '" list="dl-work" value="' + h(it.work) + '" aria-label="' + (i + 1) + '번 작품"></td>' +
         '<td><select data-edit="area" data-i="' + i + '" aria-label="' + (i + 1) + '번 영역"><option value=""></option>' + AREAS.map(function (a) { return '<option' + (it.area === a[0] ? ' selected' : '') + '>' + a[0] + '</option>'; }).join('') + '</select></td>' +
         '<td>' + typeSelect(i, 0, it.types[0], it.area) + '</td><td>' + typeSelect(i, 1, it.types[1], it.area) + '</td>' +
         '<td><input data-edit="opts" data-i="' + i + '" type="number" min="0" max="20" class="short" value="' + (it.opts || '') + '" aria-label="' + (i + 1) + '번 선지 수"></td>' +
-        '<td><input data-edit="ans" data-i="' + i + '" value="' + h((it.ans || []).join(',')) + '" placeholder="예: 2,5" aria-label="' + (i + 1) + '번 정답"></td></tr>';
+        '<td><input data-edit="ans" data-i="' + i + '" value="' + h((it.ans || []).join(',')) + '" placeholder="예: 2,5" aria-label="' + (i + 1) + '번 정답"></td>' + (hasPts ? '<td class="num">' + (Number(it.pts) > 0 ? it.pts : '<span class="badtxt">없음</span>') + '</td>' : '') + '</tr>';
     }).join('') + '</tbody></table></div>' +
     (e.items.length ? '' : '<section class="zerobox stack"><p class="note"><b>학생이 입력할 문항이 없는 주</b>라면 태그를 붙여 넣지 않고 그대로 저장하면 돼요. 학생 화면에는 "이번 주는 입력할 게 없어요"만 뜨고 등수에도 들어가지 않아요. 숙제가 없으면 위 숙제 항목 칸을 비워 주세요. 그러면 숙제 검사 탭에 \'왔음\' 버튼이 생기고, 누른 학생은 오늘 결과에 아래 문장으로 학부모 문자가 만들어져요.</p>' +
       '<label>클리닉 진행 사항 (학부모 문자에 들어가요)<textarea id="e-note" rows="3" placeholder="예: 한글 맞춤법을 이해하는 데 필요한 음운과 단어 개념을 복습했습니다.">' + h(e.note || '') + '</textarea></label>' +
