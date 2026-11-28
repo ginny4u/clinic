@@ -776,6 +776,8 @@ function groupKeyOf(it) { return it.area === '문법' ? 'G:' + unitTop(it) : 'T:
 // 기출 세트(모든 문항에 배점 pts가 있는 세트): 배점 평균을 1로 맞춘 가중치. 배점이 없는 세트는 0(기존처럼 문항마다 1점)
 function setWeights(items) { var n = (items || []).length, t = 0, ok = n > 0; (items || []).forEach(function (it) { var p = Number(it && it.pts); if (p > 0) t += p; else ok = false; }); return ok && t > 0 ? t / n : 0; }
 function subCredit(items, sub) { var c = 0, avg = setWeights(items); (items || []).forEach(function (it) { c += itemCredit(it, sub) * (avg ? Number(it.pts) / avg : 1); }); return c; }
+// 선생님 화면 원점수: 배점 있는 세트는 받은 배점/배점 합계, 없는 세트는 받은 점수/문항 수
+function rawScore(items, sub) { var n = (items || []).length, avg = setWeights(items), cr = subCredit(items, sub); return avg ? { got: cr * avg, max: avg * n } : { got: cr, max: n }; }
 // 답이 여러 개인 문항이 있어 부분 점수가 생기는 세트
 function setPartial(items) { return setWeights(items) > 0 || (items || []).some(function (it) { return isOmr(it) && cleanPicks(it.ans, Number(it.opts)).length > 1; }); }
 // 1점이 아닌 문항만 점수를 적어 둠(학생 홈 분석용)
@@ -2267,7 +2269,7 @@ function tabWeek() {
   var html = setPicker(set);
   var subDone = exp.filter(function (s) { return subBy[s.id]; }).length;
   html += '<div class="kpis"><div><span>제출</span><strong class="num">' + subDone + '<small> / ' + exp.length + '</small></strong></div>' +
-    (partial ? '<div><span>평균 정답률</span><strong class="num">' + pct(n ? avgCr / n : 0) + '</strong></div>' : '<div><span>평균 맞힌 개수</span><strong class="num">' + avg.toFixed(1) + '<small> / ' + n + '</small></strong></div>') +
+    (setWeights(items) ? '<div><span>평균 점수</span><strong class="num">' + ptxt(avgCr * setWeights(items)) + '<small> / ' + ptxt(setWeights(items) * n) + '점 · ' + pct(n ? avgCr / n : 0) + '</small></strong></div>' : partial ? '<div><span>평균 정답률</span><strong class="num">' + pct(n ? avgCr / n : 0) + '</strong></div>' : '<div><span>평균 맞힌 개수</span><strong class="num">' + avg.toFixed(1) + '<small> / ' + n + '</small></strong></div>') +
     (setIsOmr(items) ? '<div><span>만점</span><strong class="num">' + scores.filter(function (x) { return x === n; }).length + '<small>명</small></strong></div>'
       : '<div><span>평균 찍맞</span><strong class="num">' + gAvg.toFixed(1) + '</strong></div>') +
     '</div>';
@@ -2328,11 +2330,11 @@ function tabWeek() {
 
   // 학생별
   var evCol = !!set.evalName || subs.some(function (s) { return !!gradeOnly(extraOf(set.id, s.studentId)); });
-  html += '<section class="block"><h2>학생별</h2><div class="tscroll"><table class="t"><thead><tr><th>이름</th><th class="r">' + (partial ? '정답률' : '맞힌') + '</th>' + (anyBlank ? '<th class="r">안 푼</th>' : '') + (anyOmr ? '<th class="r">등수</th>' : '<th class="r">찍맞</th>') + (evCol ? '<th>' + h(set.evalName || '추가 평가') + '</th>' : '') + '<th>제출일자</th><th></th></tr></thead><tbody>' +
+  html += '<section class="block"><h2>학생별</h2><div class="tscroll"><table class="t"><thead><tr><th>이름</th><th class="r">' + (setWeights(items) ? '점수' : partial ? '정답률' : '맞힌') + '</th>' + (anyBlank ? '<th class="r">안 푼</th>' : '') + (anyOmr ? '<th class="r">등수</th>' : '<th class="r">찍맞</th>') + (evCol ? '<th>' + h(set.evalName || '추가 평가') + '</th>' : '') + '<th>제출일자</th><th></th></tr></thead><tbody>' +
     subs.slice().sort(function (a, b) { return subCredit(items, b) - subCredit(items, a) || ((d.stuById[a.studentId] || {}).name || '').localeCompare((d.stuById[b.studentId] || {}).name || ''); }).map(function (s) {
       var st = d.stuById[s.studentId] || { name: '(삭제됨)' }, x = 0, g = 0, q = 0;
       Object.keys(s.marks).forEach(function (k) { if (s.marks[k] === 'X') x++; else g++; });
-      return '<tr><td><button class="link" data-act="detail" data-id="' + s.studentId + '">' + h(st.name) + '</button></td><td class="r num">' + (partial ? pct(n ? subCredit(items, s) / n : 0) + ' <small class="muted">' + (n - x) + '/' + n + '</small>' : (n - x) + '/' + n) + '</td>' + (anyBlank ? '<td class="r num muted">' + (Object.keys(blankNos(items, s)).length || '') + '</td>' : '') + '<td class="r num">' + (anyOmr ? (1 + crs.filter(function (v) { return v > subCredit(items, s) + 1e-9; }).length) + '등' : g) + '</td>' + (evCol ? '<td>' + h(gradeOnly(extraOf(set.id, s.studentId))) + '</td>' : '') + '<td class="muted">' + fmtDateKo(s.submittedAt) + '</td><td class="acts">' + editBtn(set, s.studentId) + resetBtn(set, s.studentId) + '</td></tr>';
+      return '<tr><td><button class="link" data-act="detail" data-id="' + s.studentId + '">' + h(st.name) + '</button></td><td class="r num">' + (setWeights(items) ? (function (rs) { return ptxt(rs.got) + '/' + ptxt(rs.max) + '점 <small class="muted">' + pct(rs.max ? rs.got / rs.max : 0) + ' · ' + (n - x) + '/' + n + '</small>'; })(rawScore(items, s)) : partial ? pct(n ? subCredit(items, s) / n : 0) + ' <small class="muted">' + (n - x) + '/' + n + '</small>' : (n - x) + '/' + n) + '</td>' + (anyBlank ? '<td class="r num muted">' + (Object.keys(blankNos(items, s)).length || '') + '</td>' : '') + '<td class="r num">' + (anyOmr ? (1 + crs.filter(function (v) { return v > subCredit(items, s) + 1e-9; }).length) + '등' : g) + '</td>' + (evCol ? '<td>' + h(gradeOnly(extraOf(set.id, s.studentId))) + '</td>' : '') + '<td class="muted">' + fmtDateKo(s.submittedAt) + '</td><td class="acts">' + editBtn(set, s.studentId) + resetBtn(set, s.studentId) + '</td></tr>';
     }).join('') + '</tbody></table></div></section>';
   return html;
 }
@@ -2751,7 +2753,7 @@ function studentModal(id) {
     any = true;
     var x = 0; Object.keys(sub.marks).forEach(function (k) { if (sub.marks[k] === 'X') x++; });
     var nb = Object.keys(blankNos(items, sub)).length, cr = subCredit(items, sub), rk = stuWeekRank(set, id);
-    return '<tr>' + wl + '<td class="r num nw">' + pct(cr / n) + ' <small class="muted">(' + ptxt(cr) + '/' + n + '점)</small>' + (nb ? ' <small class="muted">안 푼 ' + nb + '</small>' : '') + '</td>' +
+    return '<tr>' + wl + '<td class="r num nw">' + pct(cr / n) + ' <small class="muted">(' + (function (rs) { return ptxt(rs.got) + '/' + ptxt(rs.max); })(rawScore(items, sub)) + '점)</small>' + (nb ? ' <small class="muted">안 푼 ' + nb + '</small>' : '') + '</td>' +
       '<td class="r num nw">' + (n - x) + '/' + n + '문제</td><td class="r num nw">' + (rk ? rk.rank + '등 <small class="muted">/ ' + (rk.live ? '낸 ' : '') + rk.of + '명</small>' : '') + '</td>' +
       '<td>' + h(gradeOnly(extraOf(set.id, id))) + '</td><td class="acts">' + editBtn(set, id) + resetBtn(set, id) + '</td></tr>';
   }).join('');
