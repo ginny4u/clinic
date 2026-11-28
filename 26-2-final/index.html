@@ -736,7 +736,12 @@ function picksOf(sub, no) { return cleanPicks(sub && sub.follow ? sub.follow['p'
 function isBlank(it, sub) { return isOmr(it) && !!sub && hasPicks(sub) && !picksOf(sub, it.no).length; }
 function blankNos(items, sub) { var o = {}; (items || []).forEach(function (it) { if (isBlank(it, sub)) o[it.no] = 1; }); return o; }
 function forStudent(items) {
-  return (items || []).map(function (it) { var c = {}; Object.keys(it).forEach(function (k) { if (k !== 'ans' && k !== 'point') c[k] = it[k]; }); return c; });
+  return (items || []).map(function (it) {
+    var c = {}; Object.keys(it).forEach(function (k) { if (k !== 'ans' && k !== 'point') c[k] = it[k]; });
+    var na = isOmr(it) ? cleanPicks(it.ans, Number(it.opts)).length : 0;
+    if (Number(it.pts) > 0 && na > 1) c.nAns = na;   // 기출 '두 개 고르기' 문항: 고를 개수만 알려 줌
+    return c;
+  });
 }
 function resultFor(items, sub) {
   return items.map(function (it) {
@@ -758,6 +763,7 @@ function itemCredit(it, sub) {
   if (isOmr(it) && hasPicks(sub)) {
     var a = cleanPicks(it.ans, Number(it.opts)), p = picksOf(sub, it.no);
     if (!a.length) return 0;
+    if (Number(it.pts) > 0) return samePicks(p, a) ? 1 : 0;   // 기출 세트: 모두 맞아야 점수
     var hit = p.filter(function (k) { return a.indexOf(k) >= 0; }).length;
     return hit / (a.length + p.length - hit);
   }
@@ -2057,7 +2063,7 @@ function omrSheet() {
   var done = 0, need = 0;
   var rows = F.items.map(function (it, idx) {
     var grp = omrGroupHead(F.items, idx);
-    var head = '<div class="orow-h"><b>' + it.no + '</b><small>' + h(it.work) + (Number(it.pts) > 0 ? ' · ' + it.pts + '점' : '') + '</small></div>';
+    var head = '<div class="orow-h"><b>' + it.no + '</b><small>' + h(it.work) + (Number(it.pts) > 0 ? ' · ' + it.pts + '점' : '') + (Number(it.nAns) > 1 ? ' · <b>' + it.nAns + '개 고르기</b>' : '') + '</small></div>';
     if (isOmr(it)) {
       need++;
       var p = F.picks[it.no] || []; if (p.length) done++;
@@ -3744,7 +3750,9 @@ function onClick(ev) {
     if (act === 'opt') {
       var no2 = Number(t.dataset.no), k2 = Number(t.dataset.k), arr2 = (F.picks[no2] || []).slice(), at = arr2.indexOf(k2);
       var itp = F.items.filter(function (x) { return x.no === no2; })[0];
-      if (itp && Number(itp.pts) > 0) arr2 = at >= 0 ? [] : [k2];   // 기출 세트(배점 있음): 한 문항에 하나만
+      var na2 = itp ? Number(itp.nAns) || 0 : 0;
+      if (itp && Number(itp.pts) > 0 && na2 > 1) { if (at >= 0) arr2.splice(at, 1); else { if (arr2.length >= na2) arr2.shift(); arr2.push(k2); } }   // 기출 '두 개 고르기': 그 개수까지
+      else if (itp && Number(itp.pts) > 0) arr2 = at >= 0 ? [] : [k2];   // 기출 세트(배점 있음): 한 문항에 하나만
       else if (at >= 0) arr2.splice(at, 1); else arr2.push(k2);
       F.picks[no2] = arr2.sort(function (a, b) { return a - b; }); F.sure = false; F.blankAsk = false; F.armedAt = 0; saveDraft();
       return renderKeep();
