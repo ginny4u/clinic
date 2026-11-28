@@ -169,6 +169,13 @@ textarea { resize: vertical; }
 .no.x { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 .no.g { background: repeating-linear-gradient(135deg, var(--warn-bg) 0 6px, var(--sheet) 6px 12px); border: 2px solid var(--warn); color: var(--warn); font-weight: 600; }
 .omr { display: flex; flex-direction: column; }
+.txs { display: flex; flex-direction: column; gap: 8px; }
+.txp { display: grid; grid-template-columns: 3.4em repeat(var(--n, 1), minmax(0, 1fr)); align-items: end; gap: 6px 8px; }
+.txl { font-weight: 700; padding-bottom: 10px; }
+.txl small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+.txb { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.txb small { color: var(--muted); font-size: 12px; }
+.txb input { width: 100%; font-size: 16px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--sheet); color: var(--ink); }
 .orow { display: grid; grid-template-columns: 4.4em minmax(0, 1fr); gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); align-items: start; }
 .orow-h { display: flex; flex-direction: column; line-height: 1.25; padding-top: 6px; }
 .orow-h b { font-family: var(--f-num); font-size: 16px; letter-spacing: 0;}
@@ -729,6 +736,37 @@ function cleanPicks(v, max) {
   return out.sort(function (a, b) { return a - b; });
 }
 function isOmr(it) { return !!it && !it.essay && Number(it.opts) > 0; }
+// 서답형(입력형) 문항: parts = [{ label, pts, blanks: [{ label, acc: [인정 답안] }] }]
+function isText(it) { return !!it && Array.isArray(it.parts) && it.parts.length > 0; }
+function normAns(v) { var t = String(v === undefined || v === null ? '' : v); if (t.normalize) t = t.normalize('NFC'); return t.replace(/[\s\[\]]/g, '').replace(/[.。]+$/, ''); }
+function textBlanks(it) { var n = 0; (it.parts || []).forEach(function (p) { n += (p.blanks || []).length; }); return n; }
+function cleanTexts(v, n) { var a = Array.isArray(v) ? v : [], out = []; for (var i = 0; i < n; i++) out.push(String(a[i] === undefined || a[i] === null ? '' : a[i]).trim().slice(0, 80)); return out; }
+function textsOf(sub, no) { var v; try { v = JSON.parse((sub && sub.follow && sub.follow['t' + no]) || '[]'); } catch (e) { v = []; } return Array.isArray(v) ? v.map(String) : []; }
+function hasTexts(sub, no) { return !!(sub && sub.follow && sub.follow['t' + no] !== undefined); }
+function partsGot(it, texts) {
+  var i = 0;
+  return (it.parts || []).map(function (p) {
+    var ok = true;
+    (p.blanks || []).forEach(function (b) { var v = normAns(texts[i++]); if (!v || !(b.acc || []).some(function (a) { return normAns(a) === v; })) ok = false; });
+    return ok;
+  });
+}
+function textCredit(it, texts) {
+  var tot = 0, got = 0, oks = partsGot(it, texts);
+  (it.parts || []).forEach(function (p, i) { var w = Number(p.pts) > 0 ? Number(p.pts) : 1; tot += w; if (oks[i]) got += w; });
+  return tot ? got / tot : 0;
+}
+function cleanParts(v) {
+  if (!Array.isArray(v)) return [];
+  return v.slice(0, 10).map(function (p) {
+    var o = { label: String((p && p.label) || '').trim().slice(0, 30), blanks: [] };
+    var w = Math.round(Number(p && p.pts) * 10) / 10; if (w > 0 && w <= 100) o.pts = w;
+    o.blanks = (Array.isArray(p && p.blanks) ? p.blanks : []).slice(0, 6).map(function (b) {
+      return { label: String((b && b.label) || '').trim().slice(0, 30), acc: (Array.isArray(b && b.acc) ? b.acc : []).map(function (a) { return String(a).trim().slice(0, 80); }).filter(Boolean).slice(0, 12) };
+    }).filter(function (b) { return b.acc.length; });
+    return o;
+  }).filter(function (p) { return p.blanks.length; });
+}
 function setIsOmr(items) { return (items || []).some(isOmr); }
 function samePicks(a, b) { return a.length === b.length && a.every(function (v, i) { return v === b[i]; }); }
 function picksOf(sub, no) { return cleanPicks(sub && sub.follow ? sub.follow['p' + no] : '', 99); }
@@ -740,13 +778,22 @@ function forStudent(items) {
     var c = {}; Object.keys(it).forEach(function (k) { if (k !== 'ans' && k !== 'point') c[k] = it[k]; });
     var na = isOmr(it) ? cleanPicks(it.ans, Number(it.opts)).length : 0;
     if (Number(it.pts) > 0 && na > 1) c.nAns = na;   // 기출 '두 개 고르기' 문항: 고를 개수만 알려 줌
+    if (isText(it)) c.parts = it.parts.map(function (p) { return { label: p.label, pts: p.pts, blanks: (p.blanks || []).map(function (b) { return { label: b.label }; }) }; });
     return c;
   });
 }
 function resultFor(items, sub) {
   return items.map(function (it) {
     var r = { no: it.no, work: it.work, essay: !!it.essay, wrong: sub.marks[it.no] === 'X', blank: isBlank(it, sub) };
-    if (isOmr(it) && r.wrong && !r.blank) { r.ans = cleanPicks(it.ans, it.opts); r.picks = picksOf(sub, it.no); }
+    if (isOmr(it) && r.wrong && !r.blank) { r.ans = cleanPicks(it.ans, it.opts); r.picks = picksOf(sub, it.no); if (Number(it.pts) > 0) r.all = 1; }
+    if (it.lab) r.lab = it.lab;
+    if (isText(it) && hasTexts(sub, it.no)) {
+      var tx = textsOf(sub, it.no), oks = partsGot(it, tx), j = 0;
+      r.text = it.parts.map(function (p, i) {
+        return { label: p.label, pts: p.pts, ok: oks[i], blanks: (p.blanks || []).map(function (b) { return { label: b.label, mine: tx[j++] || '', model: (b.acc || [])[0] || '' }; }) };
+      });
+      r.credit = textCredit(it, tx);
+    }
     return r;
   });
 }
@@ -760,6 +807,7 @@ function setCutoff(set, subsOfSet) {
 function hasPicks(sb) { return Object.keys((sb && sb.follow) || {}).some(function (k) { return /^p\d+$/.test(k); }); }
 // 문항 점수(0~1): 무한선지는 찾은 정답 ÷ (정답 수 + 잘못 고른 수). 예: 정답 5개 중 4개 찾고 잘못 고른 것 없음 = 0.8
 function itemCredit(it, sub) {
+  if (isText(it) && hasTexts(sub, it.no)) return textCredit(it, textsOf(sub, it.no));
   if (isOmr(it) && hasPicks(sub)) {
     var a = cleanPicks(it.ans, Number(it.opts)), p = picksOf(sub, it.no);
     if (!a.length) return 0;
@@ -771,7 +819,7 @@ function itemCredit(it, sub) {
 }
 // 약점 집계용 '틀린 정도'(0~1). 예전 방식의 찍맞(G)은 틀린 것으로 침
 function itemMiss(it, sub) {
-  if (isOmr(it) && hasPicks(sub)) return 1 - itemCredit(it, sub);
+  if ((isOmr(it) && hasPicks(sub)) || (isText(it) && hasTexts(sub, it.no))) return 1 - itemCredit(it, sub);
   var m = sub && sub.marks && sub.marks[it.no]; return m === 'X' || m === 'G' ? 1 : 0;
 }
 
@@ -1184,6 +1232,10 @@ var CORE_ACTIONS = {
           var p = cleanPicks(picks[it.no], Number(it.opts));
           follow['p' + it.no] = p.join(',');
           if (!samePicks(p, cleanPicks(it.ans, Number(it.opts)))) marks[it.no] = 'X';
+        } else if (isText(it)) {
+          var tx = cleanTexts(req.texts && req.texts[it.no], textBlanks(it));
+          follow['t' + it.no] = JSON.stringify(tx);
+          if (textCredit(it, tx) < 1) marks[it.no] = 'X';
         } else if (essayX[it.no]) marks[it.no] = 'X';
       });
     } else {
@@ -1277,6 +1329,8 @@ var CORE_ACTIONS = {
       var o = { no: i + 1, work: String(it.work || '').trim(), area: String(it.area || '').trim(),
         types: (Array.isArray(it.types) ? it.types : []).filter(Boolean).slice(0, 2), essay: !!it.essay };
       var opts = Math.max(0, Math.min(20, Math.floor(Number(it.opts) || 0)));
+      var pr = cleanParts(it.parts);
+      if (pr.length) { o.essay = true; o.parts = pr; opts = 0; var lb = String(it.lab || '').trim().slice(0, 12); if (lb) o.lab = lb; }
       if (opts && !o.essay) { o.opts = opts; o.ans = cleanPicks(it.ans, 20); }
       var pt = String(it.point || '').trim().slice(0, 60); if (pt) o.point = pt;
       var pw = Math.round(Number(it.pts) * 10) / 10; if (pw > 0 && pw <= 100) o.pts = pw;
@@ -1348,6 +1402,10 @@ var CORE_ACTIONS = {
         var p = cleanPicks(req.picks[it.no], Number(it.opts));
         follow['p' + it.no] = p.join(',');
         if (!samePicks(p, cleanPicks(it.ans, Number(it.opts)))) marks[it.no] = 'X';
+      } else if (isText(it)) {
+        var tx = req.texts && req.texts[it.no] ? cleanTexts(req.texts[it.no], textBlanks(it)) : cleanTexts(textsOf(sub, it.no), textBlanks(it));
+        follow['t' + it.no] = JSON.stringify(tx);
+        if (textCredit(it, tx) < 1) marks[it.no] = 'X';
       } else if (essayX[it.no]) marks[it.no] = 'X';
     });
     var before = items.length - Object.keys(sub.marks || {}).filter(function (k) { return sub.marks[k] === 'X'; }).length;
@@ -1964,7 +2022,7 @@ function openSet(id) {
     HOME_ERR = '';
     var sub = r.sub;
     F = { set: r.set, items: r.items, marks: sub ? Object.assign({}, sub.marks) : {}, follow: sub ? Object.assign({}, sub.follow) : {},
-      check: r.check, resubmit: !!sub, err: '', omr: setIsOmr(r.items), picks: {}, sure: false, armedAt: 0 };
+      check: r.check, resubmit: !!sub, err: '', omr: setIsOmr(r.items), picks: {}, texts: {}, sure: false, armedAt: 0 };
     navPush('set');
     if (F.omr && r.result) { F.result = r.result; dropDraft(); return setView('done'); }
     if (F.omr) loadDraft();
@@ -2004,9 +2062,9 @@ function viewForm() {
   return html;
 }
 function draftKey(ff) { return 'omr.' + (S.me ? S.me.id : '') + '.' + (ff || F).set.id; }
-function saveDraft() { if (F && F.omr) store_set(draftKey(), JSON.stringify({ picks: F.picks, marks: F.marks })); }
+function saveDraft() { if (F && F.omr) store_set(draftKey(), JSON.stringify({ picks: F.picks, marks: F.marks, texts: F.texts || {} })); }
 function loadDraft() {
-  try { var d = JSON.parse(store_get(draftKey()) || 'null'); if (d) { F.picks = d.picks || {}; F.marks = d.marks || {}; } } catch (e) { }
+  try { var d = JSON.parse(store_get(draftKey()) || 'null'); if (d) { F.picks = d.picks || {}; F.marks = d.marks || {}; F.texts = d.texts || {}; } } catch (e) { }
   (F.items || []).forEach(function (it) { if (isOmr(it) && F.picks[it.no]) F.picks[it.no] = cleanPicks(F.picks[it.no], Number(it.opts)); });
 }
 function dropDraft(ff) { store_set(draftKey(ff), null); }
@@ -2045,10 +2103,11 @@ function omrGroupHead(items, i) {
   var w = String(items[i].work || '').trim();
   if (!w || (i > 0 && String(items[i - 1].work || '').trim() === w)) return '';
   var j = i; while (j + 1 < items.length && String(items[j + 1].work || '').trim() === w) j++;
-  var a = items[i].no, b = items[j].no;
-  return '<div class="ogrp">' + h(w) + ' <small>· ' + (a === b ? a + '번' : a + '~' + b + '번') + '</small></div>';
+  var a = items[i].no, b = items[j].no, nm = function (x) { return x.lab ? x.lab : x.no + '번'; };
+  return '<div class="ogrp">' + h(w) + ' <small>· ' + h(a === b ? nm(items[i]) : (items[i].lab || items[j].lab) ? nm(items[i]) + '~' + nm(items[j]) : a + '~' + b + '번') + '</small></div>';
 }
-function omrEmpty() { return F.items.filter(function (it) { return isOmr(it) && !(F.picks[it.no] || []).length; }).map(function (it) { return it.no; }); }
+function textFilled(it) { return ((F.texts || {})[it.no] || []).some(function (v) { return String(v || '').trim(); }); }
+function omrEmpty() { return F.items.filter(function (it) { return (isOmr(it) && !(F.picks[it.no] || []).length) || (isText(it) && !textFilled(it)); }).map(function (it) { return it.lab || it.no; }); }
 function submitNote() {
   var empty = omrEmpty(), nm = h(S.me ? S.me.name + ' 이름으로 ' : '');
   if (F.sure && F.blankAsk && empty.length) return '<p class="note subnote armed">' + nm + '제출할까요? 고르지 않은 ' + empty.length + '문항은 0점(틀림)이 되고, 제출한 뒤에는 고칠 수 없어요.</p>';
@@ -2063,7 +2122,7 @@ function omrSheet() {
   var done = 0, need = 0;
   var rows = F.items.map(function (it, idx) {
     var grp = omrGroupHead(F.items, idx);
-    var head = '<div class="orow-h"><b>' + it.no + '</b><small>' + h(it.work) + (Number(it.pts) > 0 ? ' · ' + it.pts + '점' : '') + (Number(it.nAns) > 1 ? ' · <b>' + it.nAns + '개 고르기</b>' : '') + '</small></div>';
+    var head = '<div class="orow-h"><b>' + h(it.lab || it.no) + '</b><small>' + h(it.work) + (Number(it.pts) > 0 ? ' · ' + it.pts + '점' : '') + (Number(it.nAns) > 1 ? ' · <b>' + it.nAns + '개 고르기</b>' : '') + '</small></div>';
     if (isOmr(it)) {
       need++;
       var p = F.picks[it.no] || []; if (p.length) done++;
@@ -2072,6 +2131,17 @@ function omrSheet() {
         btns += '<button type="button" class="op' + (on ? ' on' : '') + '" data-act="opt" data-no="' + it.no + '" data-k="' + k + '" aria-pressed="' + on + '" aria-label="' + it.no + '번 ' + k + '번 선지">' + k + '</button>';
       }
       return grp + '<div class="orow' + (F.blankAsk && !p.length ? ' blank' : '') + '" id="orow-' + it.no + '">' + head + '<div class="opts">' + btns + '</div></div>';
+    }
+    if (isText(it)) {
+      need++; if (textFilled(it)) done++;
+      var tv = (F.texts || {})[it.no] || [], bi = 0;
+      var inner = it.parts.map(function (p) {
+        return '<div class="txp" style="--n:' + (p.blanks || []).length + '"><span class="txl">' + h(p.label) + (Number(p.pts) > 0 ? ' <small>' + p.pts + '점</small>' : '') + '</span>' + (p.blanks || []).map(function (b) {
+          var i = bi++;
+          return '<label class="txb"><small>' + h(b.label) + '</small><input type="text" data-tx="' + it.no + ':' + i + '" value="' + h(tv[i] || '') + '" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="' + h((it.lab || it.no) + ' ' + p.label + ' ' + b.label) + '"></label>';
+        }).join('') + '</div>';
+      }).join('');
+      return grp + '<div class="orow' + (F.blankAsk && !textFilled(it) ? ' blank' : '') + '" id="orow-' + it.no + '">' + head + '<div class="txs">' + inner + '</div></div>';
     }
     return grp + '<div class="orow" id="orow-' + it.no + '">' + head + '<div class="opts"></div></div>';
   }).join('');
@@ -2087,9 +2157,13 @@ function resultBlocks(r) {
     var wrongs = r.detail.filter(function (d) { return d.wrong; }), nBl = wrongs.filter(function (d) { return d.blank; }).length;
     html += '<section class="sheet"><h2>' + (r.partial ? '다 맞히지 못한 문항' : '틀린 문항') + ' <small>' + (wrongs.length - nBl) + '개' + (nBl ? ' · 안 푼 문항 ' + nBl + '개' : '') + '</small></h2>' + (wrongs.length ? wrongs.map(function (d) {
       if (d.blank) return '<div class="res"><b>' + d.no + '</b><span class="rw">' + h(d.work) + ' <span class="mytag blanktag">안 푼 문항</span></span><span class="ra muted">정답은 해설지에서 확인하세요.</span></div>';
+      if (d.text) return '<div class="res"><b' + (d.lab ? ' style="font-size:13px;white-space:nowrap"' : '') + '>' + h(d.lab || d.no) + '</b><span class="rw">' + h(d.work) + (d.credit > 0 ? ' <span class="mytag">부분 ' + fmtX(d.credit) + '점</span>' : '') + '</span>' + d.text.map(function (p) {
+        return '<span class="ra">' + h(p.label) + ' ' + (p.ok ? '○' : '✕') + ' · 내 답 ' + p.blanks.map(function (b) { return (b.label ? h(b.label) + ' ' : '') + (b.mine ? h(b.mine) : '없음'); }).join(', ') +
+          (p.ok ? '' : ' · 모범 답안 ' + p.blanks.map(function (b) { return (b.label ? h(b.label) + ' ' : '') + h(b.model); }).join(', ')) + '</span>';
+      }).join('') + '</div>';
       if (!d.ans) return '<div class="res"><b>' + d.no + '</b><span class="rw">' + h(d.work) + '</span><span class="ra muted">정답은 해설지에서 확인하세요.</span></div>';
       var miss = d.ans.filter(function (k) { return d.picks.indexOf(k) < 0; }), extra = d.picks.filter(function (k) { return d.ans.indexOf(k) < 0; });
-      var cr = d.picks.filter(function (k) { return d.ans.indexOf(k) >= 0; }).length / (d.ans.length + extra.length);
+      var cr = d.all ? 0 : d.picks.filter(function (k) { return d.ans.indexOf(k) >= 0; }).length / (d.ans.length + extra.length);
       return '<div class="res"><b>' + d.no + '</b><span class="rw">' + h(d.work) + (r.partial && cr > 0 ? ' <span class="mytag">부분 ' + fmtX(cr) + '점</span>' : '') + '</span><span class="ra">정답 ' + d.ans.map(function (k) { return '<span class="' + (miss.indexOf(k) >= 0 ? 'miss' : '') + '">' + numc(k) + '</span>'; }).join(' ') +
         ' · 내 답 ' + (d.picks.length ? d.picks.map(function (k) { return '<span class="' + (extra.indexOf(k) >= 0 ? 'extra' : '') + '">' + numc(k) + '</span>'; }).join(' ') : '없음') + '</span>' +
         '<span class="ra rw">' + (miss.length ? '놓친 정답 ' + miss.map(numc).join(' ') : '') + (miss.length && extra.length ? ' · ' : '') + (extra.length ? '잘못 고른 번호 ' + extra.map(numc).join(' ') : '') + '</span></div>';
@@ -2181,6 +2255,7 @@ function editBtn(set, sid) {
   return '<button class="mini" data-act="se-open" data-set="' + h(set.id) + '" data-st="' + h(sid) + '">답 고치기</button>';
 }
 function seWrong(it, e) {
+  if (isText(it)) return textCredit(it, (e.texts || {})[it.no] || []) < 1;
   return isOmr(it) ? !samePicks(cleanPicks(e.picks[it.no] || [], Number(it.opts)), cleanPicks(it.ans, Number(it.opts))) : e.marks[it.no] === 'X';
 }
 function subEditModal() {
@@ -2188,15 +2263,23 @@ function subEditModal() {
   if (!set || !st) return '';
   var items = d.items[set.id] || [];
   var score = items.filter(function (it) { return !seWrong(it, e); }).length, fake = { follow: {}, marks: e.marks }, part = setPartial(items);
-  items.forEach(function (it) { if (isOmr(it)) fake.follow['p' + it.no] = (e.picks[it.no] || []).join(','); });
+  items.forEach(function (it) { if (isOmr(it)) fake.follow['p' + it.no] = (e.picks[it.no] || []).join(','); else if (isText(it)) fake.follow['t' + it.no] = JSON.stringify((e.texts || {})[it.no] || []); });
   var rows = items.map(function (it, idx) {
     var wrong = seWrong(it, e), body;
     if (isOmr(it)) {
       var p = e.picks[it.no] || [], ans = cleanPicks(it.ans, Number(it.opts)), btns = '';
       for (var k = 1; k <= it.opts; k++) btns += '<button type="button" class="op' + (p.indexOf(k) >= 0 ? ' on' : '') + '" data-act="se-opt" data-no="' + it.no + '" data-k="' + k + '" aria-label="' + it.no + '번 ' + k + '번 선지">' + k + '</button>';
       body = '<div class="opts">' + btns + '</div><small class="' + (wrong ? 'badtxt' : 'oktxt') + '">' + (wrong ? (part && itemCredit(it, fake) > 0 ? '△ 부분 ' + fmtX(itemCredit(it, fake)) + '점' : '✕ 틀림') : '○ 맞음') + ' · 정답 ' + ans.map(numc).join(' ') + (p.length ? '' : ' · 안 고름') + '</small>';
+    } else if (isText(it)) {
+      var stx = (e.texts || {})[it.no] || [], sbi = 0, scr = textCredit(it, stx);
+      body = '<div class="txs">' + it.parts.map(function (p) {
+        return '<div class="txp" style="--n:' + (p.blanks || []).length + '"><span class="txl">' + h(p.label) + '</span>' + (p.blanks || []).map(function (b) {
+          var i = sbi++;
+          return '<label class="txb"><small>' + h(b.label) + ' (인정: ' + h((b.acc || []).join(' / ')) + ')</small><input type="text" data-setx="' + it.no + ':' + i + '" value="' + h(stx[i] || '') + '"></label>';
+        }).join('') + '</div>';
+      }).join('') + '</div><small class="' + (scr < 1 ? 'badtxt' : 'oktxt') + '">' + (scr >= 1 ? '○ 맞음' : scr > 0 ? '△ 부분 ' + fmtX(scr) + '점' : '✕ 틀림') + ' · 저장하면 다시 채점돼요</small>';
     } else body = '<div class="opts"></div>';
-    return omrGroupHead(items, idx) + '<div class="orow"><div class="orow-h"><b>' + it.no + '</b><small>' + h(it.work) + '</small></div><div class="stack" style="gap:4px">' + body + '</div></div>';
+    return omrGroupHead(items, idx) + '<div class="orow"><div class="orow-h"><b>' + h(it.lab || it.no) + '</b><small>' + h(it.work) + '</small></div><div class="stack" style="gap:4px">' + body + '</div></div>';
   }).join('');
   return '<div class="overlay se-ov" data-act="se-cancel"><div class="modal" role="dialog" aria-modal="true" aria-label="' + h(st.name) + ' 답 고치기" data-stop="1">' +
     '<div class="block-h"><h2>' + h(st.name) + ' <small>' + h(st.school + ' · ' + set.week) + ' 답 고치기</small></h2><button class="link" data-act="se-cancel">닫기</button></div>' +
@@ -3675,6 +3758,9 @@ function parseTags(text) {
   return { meta: Array.isArray(obj) ? {} : obj, items: items.map(function (it) {
     var types = (it.types || []).filter(function (t) { return TYPES[t]; }).slice(0, 2);
     var opts = Math.max(0, Math.min(20, Math.floor(Number(it.opts) || 0)));
+    var pr = cleanParts(it.parts);
+    if (pr.length) return { no: it.no, work: it.work || '', area: it.area || (types[0] ? areaOfType(types[0]) : ''), types: types, essay: true, parts: pr, lab: String(it.lab || '').trim().slice(0, 12),
+      opts: 0, ans: [], point: String(it.point || '').trim().slice(0, 60), pts: Number(it.pts) > 0 ? Math.round(Number(it.pts) * 10) / 10 : undefined };
     return { no: it.no, work: it.work || '', area: it.area || (types[0] ? areaOfType(types[0]) : ''), types: types, essay: false,
       opts: opts, ans: cleanPicks(it.ans, 20), point: String(it.point || '').trim().slice(0, 60), pts: Number(it.pts) > 0 ? Math.round(Number(it.pts) * 10) / 10 : undefined };
   }) };
@@ -3742,7 +3828,7 @@ function onClick(ev) {
     keepMsg();
     if (act === 'opt' && F && F.sending) return;
     if (act === 'to-empty') {
-      var e1 = F.items.filter(function (it) { return isOmr(it) && !(F.picks[it.no] || []).length; })[0];
+      var e1 = F.items.filter(function (it) { return (isOmr(it) && !(F.picks[it.no] || []).length) || (isText(it) && !textFilled(it)); })[0];
       var el1 = e1 && document.getElementById('orow-' + e1.no);
       if (el1) { el1.scrollIntoView({ block: 'center', behavior: 'smooth' }); el1.classList.remove('flash'); void el1.offsetWidth; el1.classList.add('flash'); }
       return;
@@ -3783,6 +3869,7 @@ function onClick(ev) {
     var se = { setId: t.dataset.set, studentId: t.dataset.st, picks: {}, marks: {} };
     (A.data.items[se.setId] || []).forEach(function (it) {
       if (isOmr(it)) se.picks[it.no] = picksOf(sb5, it.no);
+      else if (isText(it)) { se.texts = se.texts || {}; se.texts[it.no] = textsOf(sb5, it.no); }
       else if (sb5.marks && sb5.marks[it.no] === 'X') se.marks[it.no] = 'X';
     });
     A.subEdit = se; A.confirm = null; return renderKeep();
@@ -3797,7 +3884,7 @@ function onClick(ev) {
     var se2 = A.subEdit, st2 = A.data.stuById[se2.studentId], set2 = A.data.setById[se2.setId];
     if (A.subEdit.saving) return;
     A.subEdit.saving = true;
-    api('editSub', { token: S.token, setId: se2.setId, studentId: se2.studentId, picks: se2.picks, marks: se2.marks }).then(function (r) {
+    api('editSub', { token: S.token, setId: se2.setId, studentId: se2.studentId, picks: se2.picks, texts: se2.texts || {}, marks: se2.marks }).then(function (r) {
       if (A.subEdit) A.subEdit.saving = false;
       if (!r.ok) {
         var old2 = /알 수 없는 요청/.test(r.error || '');
@@ -4062,6 +4149,15 @@ function refreshSms(school) {
   (A.todayRows || []).forEach(function (r, i) { if (!school || r.st.school === school) { var el = $('#sms-' + i); if (el) el.textContent = smsText(r); } });
 }
 function onInput(ev) {
+  if (ev.target.dataset && ev.target.dataset.tx !== undefined && F) {
+    var tp = ev.target.dataset.tx.split(':'), tno = tp[0], ti = Number(tp[1]);
+    F.texts = F.texts || {}; var ta = (F.texts[tno] || []).slice(); ta[ti] = ev.target.value; F.texts[tno] = ta;
+    F.sure = false; saveDraft(); return;
+  }
+  if (ev.target.dataset && ev.target.dataset.setx !== undefined && A.subEdit) {
+    var sp = ev.target.dataset.setx.split(':'), sno = sp[0], si = Number(sp[1]);
+    A.subEdit.texts = A.subEdit.texts || {}; var sa = (A.subEdit.texts[sno] || []).slice(); sa[si] = ev.target.value; A.subEdit.texts[sno] = sa; return;
+  }
   if (ev.target.dataset && ev.target.dataset.evname !== undefined) {
     var sid2 = ev.target.dataset.evname, set2 = A.data.setById[sid2];
     if (set2) {
@@ -4130,7 +4226,7 @@ function onSubmit(ev) {
       var f = F; f.sending = true;
       var em = {}; Object.keys(f.marks).forEach(function (k) { if (f.marks[k] === 'X') em[k] = 'X'; });
       var send = function (retry) {
-        api('submit', { token: S.token, setId: f.set.id, picks: f.picks, marks: em }).then(function (r) {
+        api('submit', { token: S.token, setId: f.set.id, picks: f.picks, texts: f.texts || {}, marks: em }).then(function (r) {
           if (!r.ok && !r.already && !retry && /지연|몰려/.test(r.error || '')) { setTimeout(function () { send(true); }, 2500); return; }
           f.sure = false; f.sending = false;
           if (r.ok || r.already) dropDraft(f);
