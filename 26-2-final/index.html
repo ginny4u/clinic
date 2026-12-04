@@ -214,6 +214,15 @@ textarea { resize: vertical; }
 .good { color: var(--ok); font-weight: 600; margin: 6px 0; }
 .soso { color: var(--warn); font-weight: 600; margin: 6px 0; }
 .subnote.armed { color: var(--accent); font-weight: 600; }
+.overlay.cf-ov { align-items: center; z-index: 30; }
+.modal.cf { max-width: 420px; gap: 12px; border-top: 4px solid var(--accent); }
+.modal.cf h2 { margin: 0; font-size: 22px; }
+.modal.cf p { margin: 0; }
+.cf-step { color: var(--accent); font-weight: 700; font-size: 14px; }
+.cf-list { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; }
+.cf-big { font-size: 18px; }
+.modal.cf .actions { margin-top: 4px; }
+.modal.cf .btn:disabled { opacity: 0.45; cursor: default; }
 .mytag { font-size: 12px; border: 1px solid var(--bad); color: var(--bad); padding: 0 5px; border-radius: 3px; margin-left: 6px; white-space: nowrap; }
 .tally { display: flex; align-items: baseline; gap: 12px; justify-content: flex-end; border-top: 1px solid var(--line-strong); padding-top: 10px; flex-wrap: wrap; }
 .tally strong { font-size: 24px; }
@@ -290,7 +299,6 @@ button.wk-row { width: 100%; text-align: left; font: inherit; color: inherit; ba
 .study-ok { font-size: 14px; }
 .ml-wk { margin: 10px 0 0; }
 .ml-sum { margin: 2px 0; font-size: 14px; }
-.note.fix-ask { color: var(--ink); }
 .mline { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 16px; }
 .mline span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ml-t { margin-top: 8px; }
@@ -2009,6 +2017,7 @@ function navPush(tag) { try { if (!history.state || history.state.app !== tag) h
 function navBack(tag, fallback) { try { if (history.state && history.state.app === tag) { history.back(); return; } } catch (e) { } fallback(); }
 window.addEventListener('popstate', function (e) {
   var tag = e.state && e.state.app;
+  if (S.view === 'form' && F && F.cf && !F.sending && tag !== 'set') { navPush('set'); cfClose(); return; }   // v76: 경고창만 닫음
   if ((S.view === 'form' || S.view === 'done') && tag !== 'set') {
     if (S.view === 'form' && F && F.sending) { navPush('set'); toast('제출하는 중이에요. 잠깐만 기다려 주세요.'); return; }
     loadHome(); return;
@@ -2046,7 +2055,7 @@ function viewForm() {
     html += omrSheet() + (F.err ? '<p class="err">' + h(F.err) + '</p>' : '') +
       submitNote() +
       '<div class="actions"><button class="btn" type="button" data-act="home">돌아가기</button><button class="btn primary' + (F.sure ? ' arm' : F.blankAsk ? ' warnbtn' : '') + '" type="submit">' +
-      (F.sure ? '한 번 더 눌러 제출' : F.blankAsk ? '비운 채로 제출' : '제출하고 채점하기') + '</button></div></form></main>';
+      (F.sure ? '한 번 더 눌러 제출' : F.blankAsk ? '비운 채로 제출' : '제출하고 채점하기') + '</button></div></form>' + cfModal() + '</main>';
     return html;
   }
   html += '<section class="sheet"><h2>확인 테스트</h2><p class="warnline">찍어서 맞힌 문제는 반드시 한 번 더 확인하세요!</p>' +
@@ -2108,6 +2117,31 @@ function omrGroupHead(items, i) {
 }
 function textFilled(it) { return ((F.texts || {})[it.no] || []).some(function (v) { return String(v || '').trim(); }); }
 function omrEmpty() { return F.items.filter(function (it) { return (isOmr(it) && !(F.picks[it.no] || []).length) || (isText(it) && !textFilled(it)); }).map(function (it) { return it.lab || it.no; }); }
+/* v76: 제출 전 경고창 두 번 */
+var CF_WAIT = 1000;   // 창이 뜨고 이만큼(ms) 지나야 '확인했어요', '제출하기'가 눌림
+function cfOpen(step) {
+  F.cf = step; F.cfAt = Date.now(); renderKeep();
+  var f = F; setTimeout(function () { if (F !== f || f.cf !== step) return; var b = document.querySelector('[data-act="cf-next"]'); if (b) b.disabled = false; }, CF_WAIT + 30);
+}
+function cfClose() { if (!F || !F.cf) return; F.cf = 0; renderKeep(); }
+function cfNext() {
+  if (!F || !F.cf || F.sending || Date.now() - (F.cfAt || 0) < CF_WAIT) return;
+  if (F.cf === 1) return cfOpen(2);
+  F.cf = 0; F.sure = true; F.armedAt = 0; renderKeep();
+  var sb = document.querySelector('#f-sub button[type="submit"]'); if (sb) sb.click();
+}
+function cfModal() {
+  if (!F || !F.cf) return '';
+  var one = F.cf === 1, empty = omrEmpty(), wait = Date.now() - (F.cfAt || 0) < CF_WAIT;
+  var body = one
+    ? '<ul class="cf-list"><li>OMR을 잘못 입력해도 <b>그대로 오답</b>으로 처리돼요.</li><li>제출한 뒤에는 <b>무슨 일이 있어도 점수를 고쳐 주지 않아요.</b></li>' +
+      (empty.length ? '<li>고르지 않은 ' + empty.length + '문항은 0점(틀림)이에요.</li>' : '') + '</ul><p>문항 번호와 고른 선지를 하나씩 다시 확인했나요?</p>'
+    : '<p class="cf-big">제출하면 <b>절대 고칠 수 없어요.</b></p><p>잘못 입력한 답도 그대로 오답이 되고, 점수는 바뀌지 않아요.' + (S.me ? '<br>' + h(S.me.name) + ' 이름으로 제출돼요.' : '') + '</p>';
+  return '<div class="overlay cf-ov" data-act="cf-back"><div class="modal cf" role="alertdialog" aria-modal="true" aria-labelledby="cf-t" data-stop="1">' +
+    '<p class="cf-step">경고 ' + F.cf + ' / 2</p><h2 id="cf-t">' + (one ? 'OMR을 한 번 더 확인하세요' : '정말 제출할까요?') + '</h2>' + body +
+    '<div class="actions"><button class="btn" type="button" data-act="cf-back">다시 확인하기</button>' +
+    '<button class="btn primary arm" type="button" data-act="cf-next"' + (wait ? ' disabled' : '') + '>' + (one ? '확인했어요' : '제출하기') + '</button></div></div></div>';
+}
 function submitNote() {
   var empty = omrEmpty(), nm = h(S.me ? S.me.name + ' 이름으로 ' : '');
   if (F.sure && F.blankAsk && empty.length) return '<p class="note subnote armed">' + nm + '제출할까요? 고르지 않은 ' + empty.length + '문항은 0점(틀림)이 되고, 제출한 뒤에는 고칠 수 없어요.</p>';
@@ -2194,13 +2228,13 @@ function viewDone() {
     var rr = F.result, sk0 = {}; F.marks = {}; rr.detail.forEach(function (d) { if (d.wrong) F.marks[d.no] = 'X'; if (d.blank) sk0[d.no] = 1; });
     var st0 = calc([{ items: F.items, marks: F.marks, skip: sk0, credit: creditFromDetail(rr.detail) }]), nb0 = Object.keys(sk0).length;
     var top0 = sortedRates(st0.type, 2).filter(function (o) { return o.r > 0; }).slice(0, 3);
-    return '<main>' + masthead(h(F.set.title), 'sm') + '<div class="stack-lg"><div class="sheet stack">' + (rr.partial && rr.pct !== undefined ? '<div class="big num">' + p100(rr.pct) + '점<small> (100점 만점)</small></div><p class="note">선지를 하나도 안 틀린 문제 · ' + rr.total + '문제 중 ' + rr.score + '개. ' + ((F.items || []).some(function (x) { return Number(x.pts) > 0; }) ? '문항마다 배점이 달라 배점대로 계산했어요.' : '정답을 일부만 찾은 문제도 찾은 만큼 점수에 들어가요.') + '</p>' : '<div class="big num">' + p100(rr.total ? rr.score / rr.total : 0) + '점<small> (100점 만점)</small></div><p class="note">' + rr.total + '문제 중 ' + rr.score + '개 맞음</p>') + (nb0 ? '<p class="note">안 푼 ' + nb0 + '문항은 틀린 것으로 계산했어요.</p>' : '') + '<p class="note fix-ask">실수로 잘못 입력한 게 있다면 진희쌤께 수정해 달라고 말씀드리세요.</p>' +
+    return '<main>' + masthead(h(F.set.title), 'sm') + '<div class="stack-lg"><div class="sheet stack">' + (rr.partial && rr.pct !== undefined ? '<div class="big num">' + p100(rr.pct) + '점<small> (100점 만점)</small></div><p class="note">선지를 하나도 안 틀린 문제 · ' + rr.total + '문제 중 ' + rr.score + '개. ' + ((F.items || []).some(function (x) { return Number(x.pts) > 0; }) ? '문항마다 배점이 달라 배점대로 계산했어요.' : '정답을 일부만 찾은 문제도 찾은 만큼 점수에 들어가요.') + '</p>' : '<div class="big num">' + p100(rr.total ? rr.score / rr.total : 0) + '점<small> (100점 만점)</small></div><p class="note">' + rr.total + '문제 중 ' + rr.score + '개 맞음</p>') + (nb0 ? '<p class="note">안 푼 ' + nb0 + '문항은 틀린 것으로 계산했어요.</p>' : '') + 
       (top0.length ? '<h3>' + (F.set.open === false ? h(F.set.week) + '에' : '이번 주') + ' 많이 틀린 유형</h3>' + top0.map(function (o) { return missLine(TYPES[o.key], o.b); }).join('') : '') + '</div>' +
       resultBlocks(rr) + '<div class="actions"><button class="btn primary" data-act="home">첫 화면으로</button></div></div></main>';
   }
   var r = F.result, st = calc([{ items: F.items, marks: F.marks }]);
   var top = sortedRates(st.type, 2).filter(function (o) { return o.r > 0; }).slice(0, 3);
-  return '<main class="narrow">' + masthead(F.set.open === false ? h(F.set.title) : '제출이 완료되었습니다.') + '<div class="stack-lg"><div class="sheet stack"><div class="big num">' + p100(r.total ? r.score / r.total : 0) + '점<small> (100점 만점)</small></div><p class="note">' + r.total + '문제 중 ' + r.score + '개 맞음</p>' + '<p class="note fix-ask">실수로 잘못 입력한 게 있다면 진희쌤께 수정해 달라고 말씀드리세요.</p>' +
+  return '<main class="narrow">' + masthead(F.set.open === false ? h(F.set.title) : '제출이 완료되었습니다.') + '<div class="stack-lg"><div class="sheet stack"><div class="big num">' + p100(r.total ? r.score / r.total : 0) + '점<small> (100점 만점)</small></div><p class="note">' + r.total + '문제 중 ' + r.score + '개 맞음</p>' + 
     (top.length ? '<h3>' + (F.set.open === false ? h(F.set.week) + '에' : '이번 주') + ' 많이 틀린 유형</h3>' + top.map(function (o) { return missLine(TYPES[o.key], o.b); }).join('') : '<p class="note">이번 주에는 특별히 약한 유형이 없습니다.</p>') +
     '</div>' + resultBlocks(r) + '<div class="actions"><button class="btn primary" data-act="home">첫 화면으로</button></div></div></main>';
 }
@@ -3814,6 +3848,8 @@ function onClick(ev) {
   if (!t) return;
   if (t.dataset.act === 'close-modal' && ev.target.closest('[data-stop]') && !ev.target.closest('button[data-act="close-modal"]')) return;
   var act = t.dataset.act, id = t.dataset.id;
+  if (act === 'cf-back') { if (ev.target.closest('[data-stop]') && !ev.target.closest('button[data-act="cf-back"]')) return; cfClose(); return; }
+  if (act === 'cf-next') { cfNext(); return; }
   if (act.indexOf('pp-') === 0) { ppClick(t, act); return; }
   if (act === 'demo-student') { L.name = '김지원'; lookup('김지원'); return; }
   if (act === 'demo-admin') { adminLogin('123456'); return; }
@@ -4221,7 +4257,7 @@ function onSubmit(ev) {
       var empty = omrEmpty();
       if (empty.length && !F.blankAsk) { F.blankAsk = true; F.sure = false; F.armedAt = Date.now(); return renderKeep(); }
       if (Date.now() - (F.armedAt || 0) < 600) return renderKeep(); // 같은 자리 연타는 무시(폼 잠금도 풀어 줌)
-      if (!F.sure) { F.sure = true; F.armedAt = Date.now(); return renderKeep(); }
+      if (!F.sure) return cfOpen(1);                   // v76: 경고창 1/2 → 2/2 → 제출
       if (F.sending) return;
       var f = F; f.sending = true;
       var em = {}; Object.keys(f.marks).forEach(function (k) { if (f.marks[k] === 'X') em[k] = 'X'; });
@@ -4587,6 +4623,7 @@ function boot() {
   document.addEventListener('input', onInput);
   document.addEventListener('submit', onSubmitSafe);
   document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && S.view === 'form' && F && F.cf) { cfClose(); return; }
     if (e.key === 'Escape' && A.detail) { navBack('modal', function () { A.detail = null; render(); }); }
     if (e.target && e.target.id === 'in-ckq' && (e.key === 'Enter' || e.key === 'Escape') && !e.isComposing) { e.preventDefault(); A.ckQ = ''; e.target.value = ''; ckResort(); }
   });
