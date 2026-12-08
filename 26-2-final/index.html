@@ -629,7 +629,7 @@ var CLINIC_API_URL = 'https://script.google.com/macros/s/AKfycbyYqtFJ6D26EjqSc10
 </script>
 <script>
 /* ===== 클리닉 점검표 공통 로직 (Apps Script와 미리보기에서 똑같이 사용) ===== */
-var CORE_VERSION = 27;
+var CORE_VERSION = 28;
 
 function normName(s) { return String(s || '').replace(/\s+/g, '').trim(); }
 
@@ -767,9 +767,35 @@ function partsGot(it, texts) {
     return ok;
   });
 }
+// 쉼표로 여러 낱말을 쓰는 칸(인정 답안에 쉼표가 있는 칸)의 부분 점수.
+// 맞힌 수 k, 전체 n개일 때 (2k-1)/(2n-1)만큼 주고(4개 중 4·3·2·1개 = 7·5·3·1점), n개보다 많이 쓴 낱말 하나마다 1/(2n-1)씩 뺀다.
+function listFrac(acc, raw) {
+  var best = 0;
+  (acc || []).forEach(function (a) {
+    var sp = ansHasSp(a), want = normAns(a, sp).split(','), n = want.length;
+    if (n < 2) return;
+    var left = want.slice(), hit = 0, cnt = 0;
+    normAns(raw, sp).split(',').forEach(function (w) {
+      if (!w) return;
+      cnt++;
+      var j = left.indexOf(w);
+      if (j >= 0) { hit++; left.splice(j, 1); }
+    });
+    var extra = Math.max(0, cnt - n);
+    var f = hit ? Math.max(0, 2 * hit - 1 - extra) / (2 * n - 1) : 0;
+    if (f > best) best = f;
+  });
+  return best;
+}
 function textCredit(it, texts) {
-  var tot = 0, got = 0, oks = partsGot(it, texts);
-  (it.parts || []).forEach(function (p, i) { var w = Number(p.pts) > 0 ? Number(p.pts) : 1; tot += w; if (oks[i]) got += w; });
+  var tot = 0, got = 0, oks = partsGot(it, texts), k = 0;
+  (it.parts || []).forEach(function (p, i) {
+    var w = Number(p.pts) > 0 ? Number(p.pts) : 1, bl = p.blanks || [];
+    tot += w;
+    if (oks[i]) got += w;
+    else if (bl.length === 1) got += w * listFrac(bl[0].acc, texts[k]);
+    k += bl.length;
+  });
   return tot ? got / tot : 0;
 }
 function cleanParts(v) {
