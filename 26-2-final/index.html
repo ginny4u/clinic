@@ -629,7 +629,7 @@ var CLINIC_API_URL = 'https://script.google.com/macros/s/AKfycbyYqtFJ6D26EjqSc10
 </script>
 <script>
 /* ===== 클리닉 점검표 공통 로직 (Apps Script와 미리보기에서 똑같이 사용) ===== */
-var CORE_VERSION = 26;
+var CORE_VERSION = 27;
 
 function normName(s) { return String(s || '').replace(/\s+/g, '').trim(); }
 
@@ -746,7 +746,15 @@ function cleanPicks(v, max) {
 function isOmr(it) { return !!it && !it.essay && Number(it.opts) > 0; }
 // 서답형(입력형) 문항: parts = [{ label, pts, blanks: [{ label, acc: [인정 답안] }] }]
 function isText(it) { return !!it && Array.isArray(it.parts) && it.parts.length > 0; }
-function normAns(v) { var t = String(v === undefined || v === null ? '' : v); if (t.normalize) t = t.normalize('NFC'); return t.replace(/[\s\[\]]/g, '').replace(/[.。]+$/, ''); }
+// 서답형 답 맞추기. keepSp가 참이면 띄어쓰기를 따진다(쉼표 앞뒤 공백·여러 칸 공백은 무시).
+function normAns(v, keepSp) {
+  var t = String(v === undefined || v === null ? '' : v); if (t.normalize) t = t.normalize('NFC');
+  t = t.replace(/[\[\]]/g, '').replace(/[，、]/g, ',').replace(/[.。]+\s*$/, '');
+  if (!keepSp) return t.replace(/\s/g, '');
+  return t.replace(/\s*,\s*/g, ',').replace(/\s+/g, ' ').trim();
+}
+// 인정 답안에 낱말 사이 띄어쓰기가 있으면 그 문항은 띄어쓰기까지 채점한다
+function ansHasSp(a) { return /\S\s+\S/.test(normAns(a, true)); }
 function textBlanks(it) { var n = 0; (it.parts || []).forEach(function (p) { n += (p.blanks || []).length; }); return n; }
 function cleanTexts(v, n) { var a = Array.isArray(v) ? v : [], out = []; for (var i = 0; i < n; i++) out.push(String(a[i] === undefined || a[i] === null ? '' : a[i]).trim().slice(0, 80)); return out; }
 function textsOf(sub, no) { var v; try { v = JSON.parse((sub && sub.follow && sub.follow['t' + no]) || '[]'); } catch (e) { v = []; } return Array.isArray(v) ? v.map(String) : []; }
@@ -755,7 +763,7 @@ function partsGot(it, texts) {
   var i = 0;
   return (it.parts || []).map(function (p) {
     var ok = true;
-    (p.blanks || []).forEach(function (b) { var v = normAns(texts[i++]); if (!v || !(b.acc || []).some(function (a) { return normAns(a) === v; })) ok = false; });
+    (p.blanks || []).forEach(function (b) { var raw = texts[i++]; if (!normAns(raw) || !(b.acc || []).some(function (a) { var sp = ansHasSp(a); return normAns(a, sp) === normAns(raw, sp); })) ok = false; });
     return ok;
   });
 }
