@@ -1812,6 +1812,8 @@ function weekDates(week, createdAt) {
 }
 function weekWithDate(week, createdAt) { var d = weekDates(week, createdAt); return String(week || '') + (d ? ' (' + d.text + ')' : ''); }
 function p100(x) { return Math.round(Number(x) * 100); }   // 0~1 → 100점 만점 정수
+// 부분 점수가 있는 세트(배점 있는 기출·모의고사, 여러 개 고르는 문항)는 소수 첫째 자리까지(선생님 화면과 같은 값)
+function pScore(x, part) { return part ? Math.round(Number(x) * 1000) / 10 : p100(x); }
 function ptxt(x) { var r = Math.round(Number(x) * 10) / 10; return r % 1 ? r.toFixed(1) : String(r); }
 function byWeekDesc(a, b) { return setOrder(b) - setOrder(a) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')); }
 function groupLabel(k) { k = String(k || ''); return k.indexOf('T:') === 0 ? (TYPES[k.slice(2)] || k.slice(2) || '기타') : k.replace(/^G:/, '') || '기타'; }
@@ -1943,7 +1945,7 @@ function homeCard(s, r, up) {
   var p = homeWeekPct(s);
   var rank = rankShown(r) ? (r.live ? '지금까지 낸 ' : '') + r.of + '명 중 <b>' + r.rank + '등</b>' : r && (r.few || r.pending) ? '등수 집계 중' : '';
   return '<button class="card done" data-act="open-set" data-id="' + h(s.id) + '">' + head +
-    '<span class="cd-l"><span class="cd-k">점수</span><span><b class="cd-v">' + p100(p) + '점</b> (100점 만점)</span></span>' +
+    '<span class="cd-l"><span class="cd-k">점수</span><span><b class="cd-v">' + pScore(p, s.partial) + '점</b> (100점 만점)</span></span>' +
     '<span class="cd-l"><span class="cd-k">선지를 하나도 안 틀린 문제</span><span>' + s.total + '문제 중 ' + s.score + '개</span></span>' +
     (rank ? '<span class="cd-l"><span class="cd-k">등수</span><span>' + rank + '</span></span>' : '') + (up || '') +
     '<span class="cd-note">' + SCORE_NOTE + '</span>' +
@@ -1962,7 +1964,7 @@ function homeWeekRows(sets, rk) {
     }
     var rank = rankShown(r) ? r.rank + '등' : r && (r.few || r.pending) ? '집계 중' : '';
     return '<button type="button" class="wk-row wk-btn' + (now ? ' now' : '') + '" data-act="open-set" data-id="' + h(s.id) + '"><span class="wk-w">' + wl + '</span>' +
-      '<span class="wk-v">' + p100(homeWeekPct(s)) + '점</span><span class="wk-r">' + rank + '</span><span class="wk-go" aria-hidden="true">›</span></button>';
+      '<span class="wk-v">' + pScore(homeWeekPct(s), s.partial) + '점</span><span class="wk-r">' + rank + '</span><span class="wk-go" aria-hidden="true">›</span></button>';
   }).join('') + '</div>';
 }
 // 한 문항에서 잃은 점수(찍어서 맞힌 건 점수를 얻은 것)
@@ -2262,7 +2264,7 @@ function viewDone() {
     var rr = F.result, sk0 = {}; F.marks = {}; rr.detail.forEach(function (d) { if (d.wrong) F.marks[d.no] = 'X'; if (d.blank) sk0[d.no] = 1; });
     var st0 = calc([{ items: F.items, marks: F.marks, skip: sk0, credit: creditFromDetail(rr.detail) }]), nb0 = Object.keys(sk0).length;
     var top0 = sortedRates(st0.type, 2).filter(function (o) { return o.r > 0; }).slice(0, 3);
-    return '<main>' + masthead(h(F.set.title), 'sm') + '<div class="stack-lg"><div class="sheet stack">' + (rr.partial && rr.pct !== undefined ? '<div class="big num">' + p100(rr.pct) + '점<small> (100점 만점)</small></div><p class="note">선지를 하나도 안 틀린 문제 · ' + rr.total + '문제 중 ' + rr.score + '개. ' + ((F.items || []).some(function (x) { return Number(x.pts) > 0; }) ? '문항마다 배점이 달라 배점대로 계산했어요.' : '정답을 일부만 찾은 문제도 찾은 만큼 점수에 들어가요.') + '</p>' : '<div class="big num">' + p100(rr.total ? rr.score / rr.total : 0) + '점<small> (100점 만점)</small></div><p class="note">' + rr.total + '문제 중 ' + rr.score + '개 맞음</p>') + (nb0 ? '<p class="note">안 푼 ' + nb0 + '문항은 틀린 것으로 계산했어요.</p>' : '') + 
+    return '<main>' + masthead(h(F.set.title), 'sm') + '<div class="stack-lg"><div class="sheet stack">' + (rr.partial && rr.pct !== undefined ? '<div class="big num">' + pScore(rr.pct, true) + '점<small> (100점 만점)</small></div><p class="note">선지를 하나도 안 틀린 문제 · ' + rr.total + '문제 중 ' + rr.score + '개. ' + ((F.items || []).some(function (x) { return Number(x.pts) > 0; }) ? '문항마다 배점이 달라 배점대로 계산했어요.' : '정답을 일부만 찾은 문제도 찾은 만큼 점수에 들어가요.') + '</p>' : '<div class="big num">' + p100(rr.total ? rr.score / rr.total : 0) + '점<small> (100점 만점)</small></div><p class="note">' + rr.total + '문제 중 ' + rr.score + '개 맞음</p>') + (nb0 ? '<p class="note">안 푼 ' + nb0 + '문항은 틀린 것으로 계산했어요.</p>' : '') + 
       (top0.length ? '<h3>' + (F.set.open === false ? h(F.set.week) + '에' : '이번 주') + ' 많이 틀린 유형</h3>' + top0.map(function (o) { return missLine(TYPES[o.key], o.b); }).join('') : '') + '</div>' +
       resultBlocks(rr) + '<div class="actions"><button class="btn primary" data-act="home">첫 화면으로</button></div></div></main>';
   }
